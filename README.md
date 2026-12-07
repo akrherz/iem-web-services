@@ -81,7 +81,10 @@ curl -sS http://127.0.0.1:8000/api/1/servertime.json
 
 ### Update/roll forward
 
-The unit pulls `ghcr.io/akrherz/iem-web-services:latest` on each restart.
+The unit attempts to pull `ghcr.io/akrherz/iem-web-services:latest` on each
+restart, with a 45-second timeout. If the pull fails or times out, it starts
+the locally cached image instead. Startup fails if the image is not cached.
+Pull failures are reported in the service journal.
 
 ```bash
 sudo systemctl restart iem-web-services-podman.service
