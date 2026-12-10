@@ -6,10 +6,8 @@ frontend to this API and for more discussion about what this does.
 While this service only emits JSON, the JSON response embeds two GeoJSON
 objects providing the storm reports and warnings.
 
-Updated **2025-04-06**, the `enable_shared_border` parameter was removed as
-this value is now pre-calculated and trivial to materialize in the result,
-so the value is always available except for a small window of near real-time
-warnings (~ 5 minutes) that the data is null.
+Updated **2026-12-10**: The ``limitwarns`` logic was changed to only apply
+wind or hail tag limits to either Severe Thunderstorm or Marine Warnings.
 """
 
 import json
@@ -198,14 +196,25 @@ class COWSession:
         if not self.limitwarns:
             return " "
         return (
-            " and ((w.windtag >= :wind or "
-            "w.hailtag >= :hailsize) or "
-            " (w.windtag is null and w.hailtag is null)) "
+            " and ( "
+            "(w.phenomena not in ('SV', 'MA') or "
+            "(w.windtag >= :wind or w.hailtag >= :hailsize) or "
+            "(w.windtag is null and w.hailtag is null) "
+            ") "
         )
 
     def load_events(self, dbconn):
         """Build out the listing of events based on the request"""
         wlimit = "" if not self.wfo else " and w.wfo = ANY(:wfos)"
+        params = {
+            "begints": self.begints,
+            "endts": self.endts,
+            "phenomena": self.phenomena,
+            "wfos": self.wfo,
+            "fcster": self.fcster,
+            "wind": self.wind,
+            "hailsize": self.hailsize,
+        }
         self.events = gpd.read_postgis(
             sql_helper(
                 """
@@ -260,18 +269,10 @@ class COWSession:
                 flimiter=self.sql_fcster_limiter(),
             ),
             dbconn,
-            params={
-                "begints": self.begints,
-                "endts": self.endts,
-                "phenomena": self.phenomena,
-                "wfos": self.wfo,
-                "fcster": self.fcster,
-                "wind": self.wind,
-                "hailsize": self.hailsize,
-            },
+            params=params,
             crs=4326,
             index_col="key",
-        )  # type: ignore
+        )
         self.events = self.events.assign(
             status=lambda df_: df_["statuses"],  # le sigh
             stormreports=lambda df_: [[] for _ in range(len(df_.index))],
