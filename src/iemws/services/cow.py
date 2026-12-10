@@ -197,7 +197,7 @@ class COWSession:
             return " "
         return (
             " and ( "
-            "(w.phenomena not in ('SV', 'MA') or "
+            "w.phenomena not in ('SV', 'MA') or "
             "(w.windtag >= :wind or w.hailtag >= :hailsize) or "
             "(w.windtag is null and w.hailtag is null) "
             ") "
