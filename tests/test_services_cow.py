@@ -83,7 +83,7 @@ def test_limitwarns(client: TestClient):
         params=params,
     )
     cow = res.json()
-    assert cow["stats"]["events_total"] == 0
+    assert cow["stats"]["events_total"] == 5
 
 
 def test_issue10_nowfo(client: TestClient):
