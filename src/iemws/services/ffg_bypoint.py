@@ -104,6 +104,25 @@ def _get_pool() -> ProcessPoolExecutor:
         return _POOL
 
 
+def _discard_pool(pool: ProcessPoolExecutor, kill: bool) -> None:
+    """Drop a stuck or broken pool so the next request gets a fresh one.
+
+    Queued futures are cancelled and, when ``kill``, the child processes are
+    terminated so nothing is left reading files that are about to be released.
+    """
+    global _POOL  # noqa: PLW0603
+    with _POOL_LOCK:
+        if _POOL is pool:
+            _POOL = None
+    procs = list((getattr(pool, "_processes", None) or {}).values())
+    pool.shutdown(wait=False, cancel_futures=True)
+    if kill:
+        for proc in procs:
+            proc.terminate()
+        for proc in procs:
+            proc.join(5)
+
+
 def handler(valid: datetime, lon: float, lat: float):
     """Handle the request, return dict"""
     lvalid, ppath = locate_gribfile(valid)
@@ -113,13 +132,20 @@ def handler(valid: datetime, lon: float, lat: float):
             detail="unable to find grib file to use for valid time",
         )
     with archive_fetch(ppath) as gribfn:
+        pool = _get_pool()
+        future = pool.submit(_read_point, gribfn, lon, lat)
         try:
-            res = (
-                _get_pool()
-                .submit(_read_point, gribfn, lon, lat)
-                .result(timeout=CHILD_TIMEOUT)
-            )
-        except (BrokenProcessPool, TimeoutError) as exp:
+            res = future.result(timeout=CHILD_TIMEOUT)
+        except TimeoutError as exp:
+            # Cancel only works for queued work, a running reader must be
+            # killed before gribfn is released.
+            if not future.cancel():
+                _discard_pool(pool, kill=True)
+            raise HTTPException(
+                status_code=503, detail="grib reader unavailable"
+            ) from exp
+        except BrokenProcessPool as exp:
+            _discard_pool(pool, kill=True)
             raise HTTPException(
                 status_code=503, detail="grib reader unavailable"
             ) from exp
