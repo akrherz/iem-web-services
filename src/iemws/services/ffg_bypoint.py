@@ -7,7 +7,11 @@ service will look for the nearest forecast made within the past 24 hours of
 the provided time.
 """
 
+import threading
+from concurrent.futures import ProcessPoolExecutor, TimeoutError
+from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime, timedelta
+from multiprocessing import get_context
 from typing import Annotated
 
 import numpy as np
@@ -18,6 +22,11 @@ from pyiem.reference import ISO8601
 from pyiem.util import archive_fetch, utc
 
 router = APIRouter()
+# Children are recycled often so leaked pygrib memory is returned to the OS
+MAX_TASKS_PER_CHILD = 25
+CHILD_TIMEOUT = 30
+_POOL: ProcessPoolExecutor | None = None
+_POOL_LOCK = threading.Lock()
 
 
 def locate_gribfile(valid: datetime) -> tuple[datetime | None, str | None]:
@@ -33,21 +42,16 @@ def locate_gribfile(valid: datetime) -> tuple[datetime | None, str | None]:
     return None, None
 
 
-def handler(valid: datetime, lon: float, lat: float):
-    """Handle the request, return dict"""
+def _read_point(gribfn: str, lon: float, lat: float) -> dict:
+    """Read the grib file, runs in a short-lived child process.
+
+    pygrib leaks memory, so this isolates it from the long running server.
+    Returns plain data only, errors are returned as an ``error`` tuple of
+    (status_code, detail) as exceptions do not pickle well.
+    """
     res = {"ffg": []}
-    lvalid, ppath = locate_gribfile(valid)
-    if lvalid is None:
-        raise HTTPException(
-            status_code=404,
-            detail="unable to find grib file to use for valid time",
-        )
-    res["forecast_initial_time"] = lvalid.strftime(ISO8601)
-    res["grib_source"] = (
-        f"https://mesonet.agron.iastate.edu/archive/data/{ppath}"
-    )
     idxx, idxy = None, None
-    with archive_fetch(ppath) as gribfn, pygrib.open(gribfn) as grbs:
+    with pygrib.open(gribfn) as grbs:  # type: ignore
         for grb in grbs:
             if idxx is None:
                 proj = pyproj.Proj(grb.projparams)
@@ -68,19 +72,65 @@ def handler(valid: datetime, lon: float, lat: float):
                     or idxx >= grb["Ni"]
                     or idxy >= grb["Nj"]
                 ):
-                    raise HTTPException(
-                        status_code=404,
-                        detail="lon/lat is outside of the domain bounds",
-                    )
+                    return {
+                        "error": (
+                            404,
+                            "lon/lat is outside of the domain bounds",
+                        )
+                    }
 
             val = grb.values[idxy, idxx]
             if np.ma.is_masked(val) or np.isnan(val):
                 val = None
+            else:
+                val = float(val)
             hr = int(grb["stepRange"].split("-")[1])
             res["ffg"].append(
                 {"stepRange": grb["stepRange"], "hour": hr, "ffg_mm": val}
             )
+    return res
 
+
+def _get_pool() -> ProcessPoolExecutor:
+    """Lazily create the pool, per process, so it is not forked."""
+    global _POOL  # noqa: PLW0603
+    with _POOL_LOCK:
+        if _POOL is None:
+            _POOL = ProcessPoolExecutor(
+                max_workers=1,
+                mp_context=get_context("spawn"),
+                max_tasks_per_child=MAX_TASKS_PER_CHILD,
+            )
+        return _POOL
+
+
+def handler(valid: datetime, lon: float, lat: float):
+    """Handle the request, return dict"""
+    lvalid, ppath = locate_gribfile(valid)
+    if lvalid is None or ppath is None:
+        raise HTTPException(
+            status_code=404,
+            detail="unable to find grib file to use for valid time",
+        )
+    with archive_fetch(ppath) as gribfn:
+        try:
+            res = (
+                _get_pool()
+                .submit(_read_point, gribfn, lon, lat)
+                .result(timeout=CHILD_TIMEOUT)
+            )
+        except (BrokenProcessPool, TimeoutError) as exp:
+            raise HTTPException(
+                status_code=503, detail="grib reader unavailable"
+            ) from exp
+    if "error" in res:
+        raise HTTPException(
+            status_code=res["error"][0], detail=res["error"][1]
+        )
+    res["forecast_initial_time"] = lvalid.strftime(ISO8601)
+    res["grib_source"] = (
+        f"https://mesonet.agron.iastate.edu/archive/data/{ppath}"
+    )
     return res
 
 
