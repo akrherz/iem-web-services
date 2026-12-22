@@ -2,6 +2,6 @@
 
 MEDIATYPES = {
     "json": "application/json",
-    "geojson": "application/vnd.geo+json",
+    "geojson": "application/geo+json",
     "txt": "text/plain",
 }
