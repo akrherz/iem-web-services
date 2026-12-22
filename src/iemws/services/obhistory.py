@@ -66,7 +66,7 @@ def get_df(network: str, station, dt):
     except Exception as exp:
         LOG.info("Failed to load NetworkTable network %s: %s", network, exp)
         raise HTTPException(
-            500, f"Failed to load NetworkTable for network {network}"
+            404, f"Failed to load NetworkTable for network {network}"
         ) from exp
     if station not in nt.sts:
         raise HTTPException(404, "Station + Network unknown to the IEM.")
