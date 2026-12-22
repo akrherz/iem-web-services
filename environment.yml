@@ -11,8 +11,8 @@ dependencies:
   # Modern
   - pandas>=3
   - pygrib
-  # latest and greatest
-  - pyiem>=1.30.0
+  # something recent
+  - pyiem>=1.29.0
   - psycopg-pool
   - pyogrio
   - pyproj
