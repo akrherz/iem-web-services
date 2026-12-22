@@ -26,6 +26,7 @@ from metpy.calc import dewpoint_from_relative_humidity
 from metpy.units import masked_array, units
 from pyiem.database import sql_helper
 from pyiem.network import Table as NetworkTable
+from pyiem.util import LOG
 
 from ..models import SupportedFormatsNoGeoJSON
 from ..models.obhistory import ObHistoryDataItem, ObHistorySchema
@@ -60,7 +61,13 @@ def get_df(network: str, station, dt):
                 index_col=None,
             )
         return df
-    nt = NetworkTable(network, only_online=False)
+    try:
+        nt = NetworkTable(network, only_online=False)
+    except Exception as exp:
+        LOG.info("Failed to load NetworkTable network %s: %s", network, exp)
+        raise HTTPException(
+            500, f"Failed to load NetworkTable for network {network}"
+        ) from exp
     if station not in nt.sts:
         raise HTTPException(404, "Station + Network unknown to the IEM.")
     tzname = nt.sts[station]["tzname"]
