@@ -142,12 +142,6 @@ class CurrentsQuery(BaseModel):
         return v
 
 
-def compute(df):
-    """Compute other things that we can't easily do in the database"""
-    # replace any None values with np.nan
-    return df.fillna(value=np.nan)
-
-
 def handler(qp: CurrentsQuery):
     """Handle the request, return dict"""
     params = {}
@@ -194,8 +188,7 @@ def handler(qp: CurrentsQuery):
             index_col="station",
             geom_col="geom",
         )  # type: ignore
-    df = compute(df)
-    return df
+    return df.fillna(value=np.nan)
 
 
 @router.get(
