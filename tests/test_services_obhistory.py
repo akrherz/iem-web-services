@@ -1,8 +1,41 @@
 """Test the obhistory service."""
 
 from datetime import date
+from types import SimpleNamespace
 
+import psycopg
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+
+from iemws import main
+from iemws.services import obhistory
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (psycopg.OperationalError("database unavailable"), 503),
+        (
+            OperationalError("SELECT", {}, Exception("database unavailable")),
+            503,
+        ),
+        (RuntimeError("network service unavailable"), 500),
+    ],
+)
+def test_network_loading_failure_is_not_404(monkeypatch, error, status):
+    """Network metadata failures must reach the server error handlers."""
+
+    def fail_network(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(obhistory, "NetworkTable", fail_network)
+    monkeypatch.setattr(main, "_write_telemetry_from_request", lambda *a: None)
+    with TestClient(main.app, raise_server_exceptions=False) as client:
+        response = client.get(
+            "/obhistory.json?station=AMW&network=IA_ASOS&date=2000-01-01"
+        )
+    assert response.status_code == status
 
 
 def test_nstl(client: TestClient):
@@ -22,10 +55,22 @@ def test_cocorahs(client: TestClient):
     assert req.status_code == 200
 
 
-def test_404(client: TestClient):
-    """Test that this generates a 404"""
-    req = client.get("/obhistory.json?station=AMW&network=AI&date=2000-01-01")
+@pytest.mark.parametrize(
+    ("network", "stations"), [("AI", {}), ("IA_ASOS", {"OTHER": {}})]
+)
+def test_404(client: TestClient, monkeypatch, network, stations):
+    """Test that missing network or station metadata generates a 404."""
+    monkeypatch.setattr(
+        obhistory,
+        "NetworkTable",
+        lambda *args, **kwargs: SimpleNamespace(sts=stations),
+    )
+    req = client.get(
+        "/obhistory.json",
+        params={"station": "AMW", "network": network, "date": "2000-01-01"},
+    )
     assert req.status_code == 404
+    assert req.json()["detail"] == "Station + Network unknown to the IEM."
 
 
 def test_asos_archive(client: TestClient):
