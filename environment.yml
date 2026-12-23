@@ -11,8 +11,8 @@ dependencies:
   # Modern
   - pandas>=3
   - pygrib
-  # rls has fix needed for meteobridge 
-  - pyiem>=1.27.0
+  # something recent
+  - pyiem>=1.29.0
   - psycopg-pool
   - pyogrio
   - pyproj

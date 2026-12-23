@@ -83,7 +83,7 @@ def test_setting_runtime_but_no_runtime(client: TestClient):
 def test_nam4km(client: TestClient):
     """Test that the NAM4KM returns content."""
     res = client.get(
-        "/nws/bufkit.json?time=2021-01-01T01:00&station=KDSM&model=NAM4KM"
+        "/nws/bufkit.json?time=2026-11-01T01:00&station=KDSM&model=NAM4KM"
     )
     assert res.status_code in [200, 503]
 
@@ -91,7 +91,7 @@ def test_nam4km(client: TestClient):
 def test_nam4km_threechar(client: TestClient):
     """Test that the NAM4KM returns content."""
     res = client.get(
-        "/nws/bufkit.json?time=2021-01-01T01:00&station=DSM&model=NAM4KM"
+        "/nws/bufkit.json?time=2026-11-01T01:00&station=DSM&model=NAM4KM"
     )
     assert res.status_code in [200, 503]
 
@@ -99,7 +99,7 @@ def test_nam4km_threechar(client: TestClient):
 def test_gr(client: TestClient):
     """Test the GR flag."""
     res = client.get(
-        "/nws/bufkit.json?time=2021-01-01T01:00&station=KDSM&gr=1"
+        "/nws/bufkit.json?time=2026-12-01T01:00&station=KDSM&gr=1"
     )
     assert res.status_code in [200, 503]
 
@@ -107,7 +107,7 @@ def test_gr(client: TestClient):
 def test_210311_gfs(client: TestClient):
     """Test a failure seen with GFS."""
     res = client.get(
-        "/nws/bufkit.json?runtime=2021-03-11T00:00&station=KDEN&fall=1&"
+        "/nws/bufkit.json?runtime=2026-12-11T00:00&station=KDEN&fall=1&"
         "model=GFS"
     )
     assert res.status_code in [200, 503]

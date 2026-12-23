@@ -2,19 +2,23 @@
 
 import asyncio
 import inspect
+import json
 import logging
+import math
 import os
 import time
+import warnings
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, contextmanager
 from functools import wraps
-from io import BytesIO
 from typing import Callable
+from uuid import uuid4
 
 import psycopg
 from fastapi import Response
 from pandas import DataFrame
 from pandas.api.types import is_datetime64_any_dtype as isdt
+from pandas.api.types import is_integer_dtype
 from psycopg_pool import AsyncConnectionPool
 from pyiem.database import get_dbconnstr as pyiem_get_dbconnstr
 from pyiem.reference import ISO8601
@@ -118,13 +122,41 @@ def deliver_df(df: DataFrame, fmt: str):
         if df.empty:
             res = '{"type": "FeatureCollection", "features": []}'
         else:
-            with BytesIO() as tmp:
-                (
-                    df.set_crs("EPSG:4326", allow_override=True).to_file(  # type: ignore
-                        tmp, driver="GeoJSON", engine="pyogrio"
-                    )
+            if list(df.index.names) != [None] or not is_integer_dtype(
+                df.index.dtype
+            ):
+                df = df.reset_index()
+            df = df.set_crs("EPSG:4326", allow_override=True)  # type: ignore
+            geojson = df.to_geo_dict(drop_id=True)  # type: ignore
+            nonfinite = False
+            for feature, geometry in zip(
+                geojson["features"],
+                df.geometry,  # type: ignore
+                strict=True,
+            ):
+                if (
+                    geometry is not None
+                    and geometry.is_empty
+                    and geometry.geom_type != "Point"
+                ):
+                    feature["geometry"] = geometry.__geo_interface__
+                properties = feature["properties"]
+                for key, value in list(properties.items()):
+                    if isinstance(value, float) and math.isinf(value):
+                        del properties[key]
+                        nonfinite = True
+            if nonfinite:
+                warnings.warn(
+                    "Infinity value found in GeoJSON properties; skipped.",
+                    RuntimeWarning,
+                    stacklevel=2,
                 )
-                res = tmp.getvalue()
+            geojson["name"] = f"pyogrio_{uuid4().hex}"
+            geojson["crs"] = {
+                "type": "name",
+                "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"},
+            }
+            res = json.dumps(geojson, default=str, allow_nan=False)
     return Response(res, media_type=MEDIATYPES[fmt])
 
 
