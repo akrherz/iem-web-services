@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Path
 from pyiem.database import sql_helper
 
 from ..models import SupportedFormats
-from ..util import deliver_df, get_sqlalchemy_conn
+from ..util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -49,6 +49,7 @@ def handler(station_id):
         "iem",
     ],
 )
+@cache_control(3_600)
 def service(
     fmt: SupportedFormats,
     station_id: Annotated[str, Path(description="IEM Station Identifier.")],

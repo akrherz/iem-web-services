@@ -11,6 +11,7 @@ more friendly interface at
 """
 
 from datetime import datetime, timezone
+from typing import Annotated
 
 import pandas as pd
 from fastapi import APIRouter, Query
@@ -19,7 +20,7 @@ from pyiem.nws.vtec import NWS_COLORS, get_ps_string
 from pyiem.util import utc
 
 from ...models import SupportedFormatsNoGeoJSON
-from ...util import deliver_df, get_sqlalchemy_conn
+from ...util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -104,14 +105,17 @@ def handler(valid, wfo):
         "vtec",
     ],
 )
+@cache_control(60)
 def service(
     fmt: SupportedFormatsNoGeoJSON,
-    valid: datetime = Query(
-        None, description="UTC timestamp for status, defaults to now."
-    ),
-    wfo: str = Query(
-        None, description="WFO 3-letter code for filter.", max_length=3
-    ),
+    valid: Annotated[
+        datetime | None,
+        Query(description="UTC timestamp for status, defaults to now."),
+    ] = None,
+    wfo: Annotated[
+        str | None,
+        Query(description="WFO 3-letter code for filter.", max_length=3),
+    ] = None,
 ):
     """Unused docstring."""
     valid = utc() if valid is None else valid.replace(tzinfo=timezone.utc)

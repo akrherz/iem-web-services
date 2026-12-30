@@ -26,6 +26,7 @@ occurence is used.
 """
 
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
@@ -34,7 +35,7 @@ from pyiem.reference import ISO8601
 
 from ..models import SupportedFormatsNoGeoJSON
 from ..models.asos_interval_summary import AISSchema
-from ..util import deliver_df, get_sqlalchemy_conn
+from ..util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -140,25 +141,34 @@ def compute(station: str, obs: pd.DataFrame, sts) -> dict:
         "iem",
     ],
 )
+@cache_control(600)
 def service(
     fmt: SupportedFormatsNoGeoJSON,
-    station: str = Query(
-        ...,
-        description=(
-            "Single station identifier or comma separated list, each "
-            "identifier is three (K-sites) or four characters long."
+    station: Annotated[
+        str,
+        Query(
+            description=(
+                "Single station identifier or comma separated list, each "
+                "identifier is three (K-sites) or four characters long."
+            ),
+            max_length=1000,
+            min_length=3,
         ),
-        max_length=1000,
-        min_length=3,
-    ),
-    sts: datetime = Query(
-        ...,
-        description="UTC Start Timestamp, best to be top of the hour",
-    ),
-    ets: datetime = Query(
-        ...,
-        description="UTC Inclusive End Timestamp, best to be top of the hour",
-    ),
+    ],
+    sts: Annotated[
+        datetime,
+        Query(
+            description="UTC Start Timestamp, best to be top of the hour",
+        ),
+    ],
+    ets: Annotated[
+        datetime,
+        Query(
+            description=(
+                "UTC Inclusive End Timestamp, best to be top of the hour"
+            ),
+        ),
+    ],
 ):
     """Unused docstring."""
     sts = sts.replace(tzinfo=timezone.utc)

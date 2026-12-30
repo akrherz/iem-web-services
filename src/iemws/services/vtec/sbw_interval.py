@@ -21,22 +21,18 @@ updates, use the `utc_polygon_{begin,end}` timestamps.
 This service defaults to return SBW events issued over the past 24 hours.
 """
 
-# stdlib
 from datetime import datetime, timedelta, timezone
-from typing import List
+from typing import Annotated, List
 
 from fastapi import APIRouter, Query
-
-# Third party
 from geopandas import read_postgis
 from pyiem.database import sql_helper
 from pyiem.nws.vtec import NWS_COLORS, get_ps_string
 from pyiem.util import utc
 
-# Local
 from ...models import SupportedFormats
 from ...models.vtec.sbw_interval import SBWIntervalModel
-from ...util import deliver_df, get_sqlalchemy_conn
+from ...util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -112,28 +108,39 @@ def handler(begints, endts, wfo, only_new, ph, include_can):
         "vtec",
     ],
 )
+@cache_control(60)
 def service(
     fmt: SupportedFormats,
-    begints: datetime = Query(
-        None, description="Inclusive UTC timestamp window start for issuance."
-    ),
-    endts: datetime = Query(
-        None, description="Exclusive UTC timestamp window end for issuance."
-    ),
-    wfo: List[str] = Query(
-        None, description="WFO 3-letter codes for filter.", max_length=3
-    ),
-    only_new: bool = Query(True, description="Only include issuance events."),
-    ph: List[str] = Query(
-        None, description="VTEC Phenomena 2-letter codes.", max_length=2
-    ),
-    include_can: bool = Query(
-        True,
-        description=(
-            "Include polygons associated with the CANcel VTEC event. This is "
-            "ignored when `only_new` is True."
+    begints: Annotated[
+        datetime | None,
+        Query(
+            description="Inclusive UTC timestamp window start for issuance."
         ),
-    ),
+    ] = None,
+    endts: Annotated[
+        datetime | None,
+        Query(description="Exclusive UTC timestamp window end for issuance."),
+    ] = None,
+    wfo: Annotated[
+        List[str] | None,
+        Query(description="WFO 3-letter codes for filter.", max_length=3),
+    ] = None,
+    only_new: Annotated[
+        bool, Query(description="Only include issuance events.")
+    ] = True,
+    ph: Annotated[
+        List[str] | None,
+        Query(description="VTEC Phenomena 2-letter codes.", max_length=2),
+    ] = None,
+    include_can: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include polygons associated with the CANcel VTEC event. "
+                "This is ignored when `only_new` is True."
+            ),
+        ),
+    ] = True,
 ):
     """Unused docstring."""
     if begints is not None:

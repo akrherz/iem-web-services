@@ -1,6 +1,7 @@
 """Exposes Iowa DOT 'Dashcam' imagery from its snowplows."""
 
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import geopandas as gpd
 from fastapi import APIRouter, Query
@@ -9,7 +10,7 @@ from pyiem.util import utc
 
 from ..models import SupportedFormats
 from ..models.idot_dashcam import IDOTDashcamSchema
-from ..util import deliver_df, get_sqlalchemy_conn
+from ..util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -55,15 +56,21 @@ def handler(valid, window):
         "iem",
     ],
 )
+@cache_control(60)
 def idot_dashcam_service(
     fmt: SupportedFormats,
-    valid: datetime = Query(
-        None, description="UTC timestamp to look for imagery."
-    ),
-    window: int = Query(
-        15,
-        description=("Number of minutes to look around the given valid."),
-    ),
+    valid: Annotated[
+        datetime | None,
+        Query(description="UTC timestamp to look for imagery."),
+    ] = None,
+    window: Annotated[
+        int,
+        Query(
+            description=("Number of minutes to look around the given valid."),
+            ge=1,
+            le=1440,
+        ),
+    ] = 15,
 ):
     """Unused docstring."""
     if valid is None:
