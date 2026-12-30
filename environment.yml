@@ -7,6 +7,8 @@ dependencies:
   # lame need for docker build
   - git
   - httpx
+  # Avoid problematic jasper SO builds on conda-forge
+  - jasper<4.3.0
   - metpy
   # Modern
   - pandas>=3

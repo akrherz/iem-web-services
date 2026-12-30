@@ -10,6 +10,7 @@ higher resolution dataset may be necessary for your visualization purposes.
 """
 
 from datetime import datetime, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, Query
 from geopandas import read_postgis
@@ -18,12 +19,12 @@ from pyiem.util import utc
 
 from ...models import SupportedFormats
 from ...models.county_zone import CountyZoneSchema
-from ...util import deliver_df, get_sqlalchemy_conn
+from ...util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
 
-def handler(valid):
+def handler(valid: datetime | None):
     """Handler"""
     if valid is None:
         valid = utc()
@@ -65,11 +66,13 @@ def handler(valid):
         "vtec",
     ],
 )
+@cache_control(60)
 def service(
     fmt: SupportedFormats,
-    valid: datetime = Query(
-        None, description="Return events that are valid at this time."
-    ),
+    valid: Annotated[
+        datetime | None,
+        Query(description="Return events that are valid at this time."),
+    ] = None,
 ):
     """Unused docstring."""
     df = handler(valid)

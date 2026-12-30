@@ -1,12 +1,14 @@
 """Climodat services."""
 
+from typing import Annotated
+
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 from pyiem.database import sql_helper
 
 from ..models import SupportedFormatsNoGeoJSON
 from ..models.climodat import PORDailyClimoSchema
-from ..util import deliver_df, get_sqlalchemy_conn
+from ..util import cache_control, deliver_df, get_sqlalchemy_conn
 
 router = APIRouter()
 
@@ -103,11 +105,12 @@ dates.
     ],
     response_model=PORDailyClimoSchema,
 )
+@cache_control(3_600)
 def service(
     fmt: SupportedFormatsNoGeoJSON,
-    station: str = Query(
-        ..., description="IEM Climodat Station Identifier", max_length=6
-    ),
+    station: Annotated[
+        str, Query(description="IEM Climodat Station Identifier", max_length=6)
+    ],
 ):
-    """."""
+    """Handle the request for POR daily climatology."""
     return deliver_df(handler(station), fmt)
